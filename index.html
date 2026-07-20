@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product Detector — Live Demo</title>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/ort.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2f3a;
+    --text: #e8eaed;
+    --muted: #9aa2af;
+    --accent: #4f8cff;
+    --accent-2: #34d399;
+    --danger: #f87171;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --border: #dde1e7;
+      --text: #14161a;
+      --muted: #5b6270;
+      --accent: #2f6fed;
+      --accent-2: #0ea56f;
+      --danger: #d9483f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1115; --panel: #171a21; --border: #2a2f3a; --text: #e8eaed;
+    --muted: #9aa2af; --accent: #4f8cff; --accent-2: #34d399; --danger: #f87171;
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f6f8; --panel: #ffffff; --border: #dde1e7; --text: #14161a;
+    --muted: #5b6270; --accent: #2f6fed; --accent-2: #0ea56f; --danger: #d9483f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .wrap {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+  }
+  header h1 {
+    font-size: 1.5rem;
+    margin: 0 0 6px;
+  }
+  header p {
+    color: var(--muted);
+    margin: 0 0 24px;
+    line-height: 1.5;
+    max-width: 70ch;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  button, .file-btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button.secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  input[type="file"] { display: none; }
+  .samples {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .samples img {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 2px solid var(--border);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.15s, border-color 0.15s;
+  }
+  .samples img:hover { opacity: 1; border-color: var(--accent); }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .slider-row input[type="range"] { width: 140px; }
+  .stage {
+    position: relative;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    background: repeating-conic-gradient(var(--border) 0% 25%, transparent 0% 50%) 50% / 20px 20px;
+    border-radius: 10px;
+    overflow: hidden;
+    min-height: 200px;
+  }
+  .stage canvas {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+  .placeholder {
+    color: var(--muted);
+    padding: 60px 20px;
+    text-align: center;
+    font-size: 0.9rem;
+  }
+  .status {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 14px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .status .count {
+    color: var(--accent-2);
+    font-weight: 700;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--border);
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .error {
+    color: var(--danger);
+    font-size: 0.85rem;
+    margin-top: 10px;
+    display: none;
+  }
+  footer {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 30px;
+    line-height: 1.6;
+  }
+  footer a { color: var(--accent); }
+  code {
+    background: var(--border);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.85em;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Product Detector — Live Demo</h1>
+    <p>
+      A single-class YOLOv8 object detector trained to locate individual products on a store shelf,
+      running entirely in your browser via <a href="https://onnxruntime.ai/docs/tutorials/web/" target="_blank" rel="noopener">ONNX Runtime Web</a> (WebAssembly).
+      No image is ever uploaded anywhere — inference happens locally on your device.
+    </p>
+  </header>
+
+  <div class="panel">
+    <div class="controls">
+      <label class="file-btn" for="fileInput">Upload a photo</label>
+      <input id="fileInput" type="file" accept="image/*">
+      <button id="clearBtn" class="secondary" type="button">Clear</button>
+      <div class="slider-row">
+        <span>Confidence</span>
+        <input id="confSlider" type="range" min="0.05" max="0.9" step="0.05" value="0.35">
+        <span id="confVal">0.35</span>
+      </div>
+    </div>
+    <div style="margin-top:14px;">
+      <div style="color:var(--muted); font-size:0.85rem; margin-bottom:8px;">Or try a sample image:</div>
+      <div class="samples" id="samples"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="stage" id="stage">
+      <div class="placeholder" id="placeholder">Upload a photo or pick a sample to run detection.</div>
+    </div>
+    <div class="status">
+      <span id="statusText"><span class="badge" id="modelBadge">loading model…</span></span>
+      <span id="countText"></span>
+    </div>
+    <div class="error" id="errorBox"></div>
+  </div>
+
+  <footer>
+    Model: YOLOv8n, single class (<code>product</code>), exported to ONNX (opset 12, static 640×640 input) from
+    <a href="https://ultralytics.com" target="_blank" rel="noopener">Ultralytics</a> weights trained on manually
+    annotated grocery shelf photos. Runs on the WASM execution provider (single-threaded, so it works on GitHub Pages
+    without cross-origin isolation headers) — first run may take a few seconds to initialize.
+  </footer>
+</div>
+
+<script>
+const MODEL_URL = "model/best.onnx";
+const INPUT_SIZE = 640;
+const CLASS_NAME = "product";
+const IOU_THRESHOLD = 0.45;
+const SAMPLE_IMAGES = ["samples/IMG_6208.jpg", "samples/IMG_6212.jpg", "samples/IMG_6218.jpg"];
+
+const stage = document.getElementById("stage");
+const placeholder = document.getElementById("placeholder");
+const statusText = document.getElementById("statusText");
+const modelBadge = document.getElementById("modelBadge");
+const countText = document.getElementById("countText");
+const errorBox = document.getElementById("errorBox");
+const fileInput = document.getElementById("fileInput");
+const clearBtn = document.getElementById("clearBtn");
+const confSlider = document.getElementById("confSlider");
+const confVal = document.getElementById("confVal");
+const samplesEl = document.getElementById("samples");
+
+let session = null;
+let currentImage = null;
+let currentDetections = [];
+let canvas = null;
+
+ort.env.wasm.numThreads = 1;
+ort.env.wasm.simd = true;
+
+function showError(msg) {
+  errorBox.textContent = msg;
+  errorBox.style.display = "block";
+}
+
+async function loadModel() {
+  try {
+    session = await ort.InferenceSession.create(MODEL_URL, {
+      executionProviders: ["wasm"],
+      graphOptimizationLevel: "all",
+    });
+    modelBadge.textContent = "model ready";
+  } catch (err) {
+    console.error(err);
+    modelBadge.textContent = "model failed to load";
+    showError("Could not load the ONNX model: " + err.message);
+  }
+}
+
+function letterbox(img, size) {
+  const scale = Math.min(size / img.width, size / img.height);
+  const newW = Math.round(img.width * scale);
+  const newH = Math.round(img.height * scale);
+  const padX = (size - newW) / 2;
+  const padY = (size - newH) / 2;
+
+  const off = document.createElement("canvas");
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext("2d");
+  ctx.fillStyle = "rgb(114,114,114)";
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(img, 0, 0, img.width, img.height, padX, padY, newW, newH);
+
+  return { canvas: off, scale, padX, padY };
+}
+
+function preprocess(letterboxCanvas) {
+  const ctx = letterboxCanvas.getContext("2d");
+  const { data } = ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE);
+  const chw = new Float32Array(3 * INPUT_SIZE * INPUT_SIZE);
+  const plane = INPUT_SIZE * INPUT_SIZE;
+  for (let i = 0; i < plane; i++) {
+    const r = data[i * 4] / 255;
+    const g = data[i * 4 + 1] / 255;
+    const b = data[i * 4 + 2] / 255;
+    chw[i] = r;
+    chw[plane + i] = g;
+    chw[plane * 2 + i] = b;
+  }
+  return new ort.Tensor("float32", chw, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+}
+
+function iou(a, b) {
+  const x1 = Math.max(a[0], b[0]);
+  const y1 = Math.max(a[1], b[1]);
+  const x2 = Math.min(a[2], b[2]);
+  const y2 = Math.min(a[3], b[3]);
+  const w = Math.max(0, x2 - x1);
+  const h = Math.max(0, y2 - y1);
+  const inter = w * h;
+  const areaA = (a[2] - a[0]) * (a[3] - a[1]);
+  const areaB = (b[2] - b[0]) * (b[3] - b[1]);
+  return inter / (areaA + areaB - inter + 1e-6);
+}
+
+function nms(boxes, iouThresh) {
+  boxes.sort((a, b) => b.score - a.score);
+  const keep = [];
+  const used = new Array(boxes.length).fill(false);
+  for (let i = 0; i < boxes.length; i++) {
+    if (used[i]) continue;
+    keep.push(boxes[i]);
+    for (let j = i + 1; j < boxes.length; j++) {
+      if (used[j]) continue;
+      if (iou(boxes[i].box, boxes[j].box) > iouThresh) used[j] = true;
+    }
+  }
+  return keep;
+}
+
+function decode(output, letterboxInfo, confThresh) {
+  const data = output.data;
+  const numAnchors = output.dims[2];
+  const boxes = [];
+  const { scale, padX, padY } = letterboxInfo;
+
+  for (let i = 0; i < numAnchors; i++) {
+    const score = data[4 * numAnchors + i];
+    if (score < confThresh) continue;
+    const cx = data[i];
+    const cy = data[numAnchors + i];
+    const w = data[2 * numAnchors + i];
+    const h = data[3 * numAnchors + i];
+
+    let x1 = cx - w / 2;
+    let y1 = cy - h / 2;
+    let x2 = cx + w / 2;
+    let y2 = cy + h / 2;
+
+    x1 = (x1 - padX) / scale;
+    y1 = (y1 - padY) / scale;
+    x2 = (x2 - padX) / scale;
+    y2 = (y2 - padY) / scale;
+
+    boxes.push({ box: [x1, y1, x2, y2], score });
+  }
+  return nms(boxes, IOU_THRESHOLD);
+}
+
+function drawResults(img, detections) {
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    stage.innerHTML = "";
+    stage.appendChild(canvas);
+  }
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+
+  ctx.lineWidth = Math.max(2, img.width / 400);
+  ctx.font = `${Math.max(14, img.width / 60)}px -apple-system, sans-serif`;
+  ctx.strokeStyle = "#34d399";
+  ctx.fillStyle = "#34d399";
+
+  detections.forEach((d) => {
+    const [x1, y1, x2, y2] = d.box;
+    const w = x2 - x1;
+    const h = y2 - y1;
+    ctx.strokeRect(x1, y1, w, h);
+    const label = `${CLASS_NAME} ${(d.score * 100).toFixed(0)}%`;
+    const textW = ctx.measureText(label).width;
+    ctx.fillRect(x1, Math.max(0, y1 - 18), textW + 8, 18);
+    ctx.fillStyle = "#0f1115";
+    ctx.fillText(label, x1 + 4, Math.max(12, y1 - 4));
+    ctx.fillStyle = "#34d399";
+  });
+}
+
+async function runDetection() {
+  if (!currentImage || !session) return;
+  statusText.innerHTML = '<span class="badge">running…</span>';
+  errorBox.style.display = "none";
+  try {
+    const confThresh = parseFloat(confSlider.value);
+    const lb = letterbox(currentImage, INPUT_SIZE);
+    const tensor = preprocess(lb.canvas);
+    const t0 = performance.now();
+    const results = await session.run({ [session.inputNames[0]]: tensor });
+    const t1 = performance.now();
+    const output = results[session.outputNames[0]];
+    currentDetections = decode(output, lb, confThresh);
+    drawResults(currentImage, currentDetections);
+    countText.textContent = `${currentDetections.length} product${currentDetections.length === 1 ? "" : "s"} detected`;
+    statusText.innerHTML = `<span class="badge">${(t1 - t0).toFixed(0)} ms inference</span>`;
+  } catch (err) {
+    console.error(err);
+    showError("Inference failed: " + err.message);
+    statusText.innerHTML = '<span class="badge">error</span>';
+  }
+}
+
+function loadImageFromSrc(src) {
+  placeholder.style.display = "none";
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    currentImage = img;
+    runDetection();
+  };
+  img.onerror = () => showError("Could not load image.");
+  img.src = src;
+}
+
+fileInput.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  loadImageFromSrc(url);
+});
+
+clearBtn.addEventListener("click", () => {
+  currentImage = null;
+  currentDetections = [];
+  if (canvas) {
+    canvas.remove();
+    canvas = null;
+  }
+  placeholder.style.display = "block";
+  countText.textContent = "";
+  statusText.innerHTML = '<span class="badge">idle</span>';
+  errorBox.style.display = "none";
+  fileInput.value = "";
+});
+
+confSlider.addEventListener("input", () => {
+  confVal.textContent = confSlider.value;
+  if (currentImage) runDetection();
+});
+
+SAMPLE_IMAGES.forEach((src) => {
+  const thumb = document.createElement("img");
+  thumb.src = src;
+  thumb.alt = "sample shelf photo";
+  thumb.addEventListener("click", () => loadImageFromSrc(src));
+  samplesEl.appendChild(thumb);
+});
+
+loadModel();
+</script>
+</body>
+</html>
